@@ -97,11 +97,16 @@
       "button[aria-label*='Upload']",
       "button[aria-label*='Add files']",
       "button[aria-label*='Загрузить']",
+      "button[aria-label*='загрузки']",
+      "button[aria-label*='меню ввода']",
+      "button[aria-label*='input menu' i]",
       "button[aria-label*='Добавить']",
+      "[data-test-id='prompt-input'] button[aria-haspopup='menu']:not([data-test-id='bard-mode-menu-button'])",
       "uploader button",
     ],
     dropZone: [
       ".xap-uploader-dropzone",
+      "[data-test-id='prompt-input']",
       "input-area-v2",
       ".input-area",
       ".input-area-container",
@@ -110,6 +115,12 @@
     attachmentPreview: [
       "uploader-file-preview",
       ".file-preview-container",
+      "[data-test-id='prompt-input'] img[src^='blob:']",
+      "[data-test-id='prompt-input'] img[src^='data:']",
+      "[data-test-id='prompt-input'] [data-test-id*='attachment']",
+      "[data-test-id='prompt-input'] [data-test-id*='file-preview']",
+      "[data-test-id='prompt-input'] button[aria-label*='Удалить']",
+      "[data-test-id='prompt-input'] button[aria-label*='Remove']",
     ],
     attachmentSpinner: [
       "uploader-file-preview .gem-attachment-content.loading",
@@ -120,6 +131,8 @@
       ".file-preview-container .loading",
       ".file-preview-container mat-progress-spinner",
       ".file-preview-container [role='progressbar']",
+      "[data-test-id='prompt-input'] [role='progressbar']",
+      "[data-test-id='prompt-input'] [aria-busy='true']",
     ],
     modelSwitcherTrigger: [
       "button[data-test-id='bard-mode-menu-button']",
@@ -141,8 +154,10 @@
       ".cdk-overlay-container mat-menu-panel",
       ".cdk-overlay-container .bard-mode-list-container",
       ".cdk-overlay-container [role='listbox']",
+      "[role='menu']:has([data-test-id^='bard-mode-option-'])",
+      "[role='menu']",
     ],
-    modelResponseContainer: ["model-response"],
+    modelResponseContainer: ["model-response", "[data-test-id='model-response']"],
     responseActions: [
       "message-actions",
       "button[aria-label*='Copy']",
@@ -158,8 +173,11 @@
       "button[aria-label*='Main menu']",
       "button[aria-label*='Главное меню']",
       "button[data-test-id='side-nav-menu-button']",
+      "button[data-test-id='side-nav-sparkle-button']",
+      "button[aria-label*='боковую панель']",
     ],
     sidebarChats: [
+      "[data-test-id='side-nav'] a[href*='/app/']",
       "conversations-list a[href*='/app/']",
       "side-navigation-content a[href*='/app/']",
       "nav a[href*='/app/']",
@@ -192,9 +210,28 @@
       "button[aria-label*='Google Account']",
       "a[aria-label*='Аккаунт Google']",
       "button[aria-label*='Аккаунт Google']",
+      "[data-test-id='side-nav'] a[href*='/app/']",
       "conversations-list a[href*='/app/']",
+      "a[href*='/app/']",
     ],
   };
+
+  const USER_QUERY_SELECTOR = "user-query, [data-test-id='user-query']";
+  const MODEL_RESPONSE_SELECTOR = "model-response, [data-test-id='model-response']";
+  const MESSAGE_NODE_SELECTOR = `${USER_QUERY_SELECTOR}, ${MODEL_RESPONSE_SELECTOR}`;
+
+  function isUserQueryNode(node) {
+    return Boolean(
+      node && (node.tagName === "USER-QUERY" || node.getAttribute?.("data-test-id") === "user-query")
+    );
+  }
+
+  function isModelResponseNode(node) {
+    return Boolean(
+      node &&
+        (node.tagName === "MODEL-RESPONSE" || node.getAttribute?.("data-test-id") === "model-response")
+    );
+  }
 
   const THOUGHT_CONTAINER_SELECTOR =
     "model-thoughts, .model-thoughts, .thought-panel, .thoughts-container, .thinking-container, [data-test-id='thoughts'], [data-test-id='model-thoughts'], mat-expansion-panel, expansion-panel";
@@ -752,9 +789,10 @@
             document.querySelector("button[data-test-id='local-images-files-uploader-button']") ||
             Array.from(
               document.querySelectorAll(
-                ".cdk-overlay-container [role='menuitem'], .cdk-overlay-container button.mat-mdc-menu-item, gem-menu-item[role='menuitem']"
+                ".cdk-overlay-container [role='menuitem'], .cdk-overlay-container button.mat-mdc-menu-item, gem-menu-item[role='menuitem'], [role='menu'] [role='menuitem'], [role='menu'] button"
               )
             ).find((el) => {
+              if (!isVisible(el)) return false;
               const t = extractSpacedText(el).toLowerCase();
               return (
                 t.includes("загруз") ||
@@ -854,7 +892,7 @@
   }
 
   function findModelSwitcherTrigger() {
-    const isExcluded = (el) => {
+    const isExcluded = (el, allowMenuWord = false) => {
       const aria = (el.getAttribute("aria-label") || "").toLowerCase();
       return (
         aria.includes("upload") ||
@@ -862,19 +900,21 @@
         aria.includes("добав") ||
         aria.includes("mic") ||
         aria.includes("микроф") ||
+        aria.includes("голосовой") ||
         aria.includes("send") ||
         aria.includes("отправ") ||
         aria.includes("tools") ||
         aria.includes("инструмент") ||
-        aria.includes("menu") ||
-        aria.includes("меню")
+        (!allowMenuWord && (aria.includes("menu") || aria.includes("меню")))
       );
     };
 
-    for (const sel of SELECTORS.modelSwitcherTrigger) {
+    for (let i = 0; i < SELECTORS.modelSwitcherTrigger.length; i++) {
+      const sel = SELECTORS.modelSwitcherTrigger[i];
+      const isExplicitModelSel = i < 5;
       const candidates = document.querySelectorAll(sel);
       for (const el of candidates) {
-        if (!isVisible(el) || isExcluded(el)) continue;
+        if (!isVisible(el) || isExcluded(el, isExplicitModelSel)) continue;
         const text = (el.textContent || "").replace(/\s+/g, " ").trim();
         if (text.length > 0 && text.length <= 48) {
           return el;
@@ -886,17 +926,16 @@
     const editor = queryFirst(SELECTORS.editor);
     const inputRoot =
       editor &&
-      (editor.closest("input-area-v2, .input-area, .input-area-container, form, [class*='input-box'], [class*='composer']") ||
+      (editor.closest("[data-test-id='prompt-input'], input-area-v2, .input-area, .input-area-container, form, [class*='input-box'], [class*='composer']") ||
         editor.parentElement?.parentElement?.parentElement);
     if (inputRoot) {
       const btns = inputRoot.querySelectorAll("button");
       for (const btn of btns) {
-        if (!isVisible(btn) || isExcluded(btn)) continue;
+        if (!isVisible(btn) || isExcluded(btn, false)) continue;
         const hasPopup =
           btn.getAttribute("aria-haspopup") === "menu" ||
           btn.getAttribute("aria-haspopup") === "listbox" ||
-          btn.hasAttribute("aria-expanded") ||
-          Boolean(btn.querySelector("mat-icon, svg"));
+          btn.hasAttribute("aria-expanded");
         const text = (btn.textContent || "")
           .replace(/keyboard_arrow_down|arrow_drop_down|expand_more/gi, "")
           .replace(/\s+/g, " ")
@@ -999,6 +1038,15 @@
         shield.click();
       }
     }
+    const esc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.dispatchEvent(esc);
+    }
     document.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
     );
@@ -1015,12 +1063,24 @@
   }
 
   function extractMenuItemText(el) {
-    // Gemini gem-menu-item layout: .label-container has primary label + secondary label/subtitle
+    // Gemini gem-menu-item & React Base UI menuitem layout
     const labelContainer = el.querySelector(".label-container") || el;
     const rawLines = (labelContainer.innerText || labelContainer.textContent || "")
       .split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim())
-      .filter((l) => l && !/^(check|done|arrow_right|chevron_right|lock|upgrade|Выбрано|Selected)$/i.test(l));
+      .map((l) =>
+        l
+          .replace(/^(?:check_small|check|done|lock|arrow_right|chevron_right|keyboard_arrow_right)\s+/i, "")
+          .replace(/\s+(?:check_small|check|done|lock|arrow_right|chevron_right|keyboard_arrow_right)$/i, "")
+          .replace(/\s+/g, " ")
+          .trim()
+      )
+      .filter(
+        (l) =>
+          l &&
+          !/^(check_small|check|done|arrow_right|chevron_right|keyboard_arrow_right|lock|upgrade|Выбрано|Selected)$/i.test(
+            l
+          )
+      );
 
     if (rawLines.length >= 2) {
       const first = rawLines[0];
@@ -1175,7 +1235,7 @@
     // 2. Collect top-level model items (exclude items inside nested reasoning submenu!)
     let itemEls = Array.from(
       panel.querySelectorAll(
-        "gem-menu-item[data-mode-id], [role='menuitemradio'], [role='menuitem'], [role='option'], button.mat-mdc-menu-item, .bard-mode-list-button"
+        "gem-menu-item[data-mode-id], [data-test-id^='bard-mode-option-'], [role='menuitemradio'], [role='menuitem'], [role='option'], button.mat-mdc-menu-item, .bard-mode-list-button"
       )
     ).filter((el) => {
       const ownerMenu = el.closest("gem-menu[role='menu'], [role='menu']");
@@ -1202,7 +1262,12 @@
         return;
       }
 
-      const modeId = el.getAttribute("data-mode-id");
+      const rawTestId = el.getAttribute("data-test-id") || "";
+      const modeId =
+        el.getAttribute("data-mode-id") ||
+        (rawTestId.startsWith("bard-mode-option-")
+          ? rawTestId.slice("bard-mode-option-".length)
+          : null);
       const { name, description } = extractMenuItemText(el);
       if (!name || name.length > 64) return;
 
@@ -1692,16 +1757,15 @@
   }
 
   function extractHistory() {
-    const nodes = document.querySelectorAll("user-query, model-response");
+    const nodes = document.querySelectorAll(MESSAGE_NODE_SELECTOR);
     const messages = [];
     for (const node of nodes) {
-      const tag = node.tagName;
-      if (tag === "USER-QUERY") {
+      if (isUserQueryNode(node)) {
         const text = extractUserQueryText(node);
         if (text) {
           messages.push({ role: "user", markdown: text });
         }
-      } else if (tag === "MODEL-RESPONSE") {
+      } else if (isModelResponseNode(node)) {
         const md = extractAnswerMarkdown(node);
         if (md) {
           messages.push({ role: "model", markdown: md });
@@ -1737,7 +1801,9 @@
     if (toggle && toggle.getAttribute("aria-expanded") === "true") {
       return true;
     }
-    const nav = document.querySelector("bard-sidenav, side-navigation-v2, conversations-list");
+    const nav = document.querySelector(
+      "bard-sidenav, side-navigation-v2, conversations-list, [data-test-id='side-nav']"
+    );
     if (nav && isVisible(nav)) {
       const rect = nav.getBoundingClientRect();
       if (rect.width >= 140) return true;
@@ -1808,7 +1874,7 @@
   }
 
   function getHistoryDomSignature() {
-    const nodes = document.querySelectorAll("user-query, model-response");
+    const nodes = document.querySelectorAll(MESSAGE_NODE_SELECTOR);
     if (nodes.length === 0) return "0";
     const first = (nodes[0].textContent || "").trim().slice(0, 48);
     const last = (nodes[nodes.length - 1].textContent || "").trim().slice(0, 48);
@@ -1854,7 +1920,7 @@
       return;
     }
 
-    if (sameChat && document.querySelectorAll("user-query, model-response").length > 0) {
+    if (sameChat && document.querySelectorAll(MESSAGE_NODE_SELECTOR).length > 0) {
       pushStatus();
       extractHistory();
       return;
@@ -1881,7 +1947,7 @@
           return;
         }
         const curSig = getHistoryDomSignature();
-        const count = document.querySelectorAll("user-query, model-response").length;
+        const count = document.querySelectorAll(MESSAGE_NODE_SELECTOR).length;
         const urlChanged = window.location.href !== prevUrl || (url && window.location.href === url);
         if (count > 0 && curSig !== prevSig && urlChanged) {
           if (curSig !== lastSeenSig || !stableTimer) {
@@ -1955,7 +2021,7 @@
     while (Date.now() < deadline) {
       const editorText = (editor.textContent || "").trim();
       const stopBtn = queryFirst(SELECTORS.stopButton);
-      const count = document.querySelectorAll("model-response").length;
+      const count = document.querySelectorAll(MODEL_RESPONSE_SELECTOR).length;
       if (!editorText || stopBtn || count > prevCount) return true;
       await sleep(60);
     }
@@ -2027,7 +2093,7 @@
 
     // Instant whole-text insert
     insertTextInstant(editor, cmd.text || "");
-    const prevCount = document.querySelectorAll("model-response").length;
+    const prevCount = document.querySelectorAll(MODEL_RESPONSE_SELECTOR).length;
 
     const sendBtn = await waitForEnabledSendButton(hasAttachments ? 12000 : 1500);
     const triggerSubmit = (btn) => {
@@ -2143,7 +2209,7 @@
 
     const finish = (reason) => {
       if (finished) return;
-      const responses = document.querySelectorAll("model-response");
+      const responses = document.querySelectorAll(MODEL_RESPONSE_SELECTOR);
       const target = responses.length > prevCount ? responses[responses.length - 1] : null;
       const finalMd = target ? extractAnswerMarkdown(target) : lastMarkdown;
       seq += 1;
@@ -2159,7 +2225,7 @@
 
     const inspect = () => {
       if (finished) return;
-      const responses = document.querySelectorAll("model-response");
+      const responses = document.querySelectorAll(MODEL_RESPONSE_SELECTOR);
       const hasNewResponse = responses.length > prevCount;
       const stopBtn = queryFirst(SELECTORS.stopButton);
       if (stopBtn) stopSeen = true;
