@@ -812,6 +812,19 @@
     }
 
     // Fallback for newer Gemini Agent / input-bar layouts: look for a menu/dropdown button inside the editor's input container
+    if (detectNeedsLogin()) {
+      const st = computeStatus();
+      emitToRust(st);
+      emitToRust({
+        type: "error",
+        request_id: requestId,
+        code: "NOT_LOGGED_IN",
+        message: "Требуется вход в аккаунт Google. Войдите в открывшемся окне Gemini.",
+        recoverable: true,
+      });
+      return;
+    }
+
     const editor = queryFirst(SELECTORS.editor);
     const inputRoot =
       editor &&
@@ -1436,13 +1449,87 @@
     }
   }
 
+  function extractCleanUiText(el) {
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    if (clone && clone.querySelectorAll) {
+      for (const rm of clone.querySelectorAll("mat-icon, gem-icon, svg, .cdk-visually-hidden, .visually-hidden")) {
+        rm.remove();
+      }
+    }
+    return (clone.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  function detectNeedsLogin() {
+    if (window.location.hostname.includes("accounts.google.com")) return true;
+    for (const sel of SELECTORS.loginMarkers) {
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          if (isVisible(el)) return true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    // Guest mode on gemini.google.com/app still renders the editor, but shows a visible "Войти" / "Sign in" CTA button
+    const ctas = document.querySelectorAll("header a, header button, top-bar a, top-bar button, a[href*='ServiceLogin'], button");
+    for (const el of ctas) {
+      if (!isVisible(el)) continue;
+      const txt = extractCleanUiText(el).toLowerCase();
+      if (txt === "войти" || txt === "sign in" || txt === "log in") {
+        const rect = el.getBoundingClientRect();
+        if (rect.top >= 0 && rect.top < 140) return true;
+      }
+    }
+    return false;
+  }
+
+  function syncLoginBanner(needsLogin) {
+    const id = "wdsk-overlay-login-banner";
+    const existing = document.getElementById(id);
+    if (!needsLogin) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing || !document.body) return;
+    const bar = document.createElement("div");
+    bar.id = id;
+    bar.style.cssText =
+      "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+      "display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;" +
+      "background:rgba(13,17,28,0.94);color:#f4f4f5;font:500 13px/1.35 system-ui,-apple-system,sans-serif;" +
+      "border:1px solid rgba(56,189,248,0.45);box-shadow:0 8px 32px rgba(0,0,0,0.45);backdrop-filter:blur(12px);";
+    bar.innerHTML =
+      "<span style='width:8px;height:8px;border-radius:999px;background:#fbbf24;box-shadow:0 0 8px #fbbf24;flex-shrink:0'></span>" +
+      "<span><b>wdskOverlay:</b> Войдите в аккаунт Google — после входа просто закройте это окно.</span>" +
+      "<button type='button' style='margin-left:4px;background:rgba(255,255,255,0.1);color:#e4e4e7;border:0;border-radius:8px;padding:3px 8px;cursor:pointer;font-size:12px'>✕</button>";
+    const btn = bar.querySelector("button");
+    if (btn) btn.onclick = () => bar.remove();
+    document.body.appendChild(bar);
+  }
+
   // --- Status, Chats & History ---
   function computeStatus() {
+    if (detectNeedsLogin()) {
+      const st = computeStatus();
+      emitToRust(st);
+      emitToRust({
+        type: "error",
+        request_id: requestId,
+        code: "NOT_LOGGED_IN",
+        message: "Требуется вход в аккаунт Google. Войдите в открывшемся окне Gemini.",
+        recoverable: true,
+      });
+      return;
+    }
+
     const editor = queryFirst(SELECTORS.editor);
-    const loginMarker = queryFirst(SELECTORS.loginMarkers);
+    const needsLogin = detectNeedsLogin();
+    syncLoginBanner(needsLogin);
+
     const titleEl = queryFirst(SELECTORS.activeChatTitle);
     const activeTitle =
-      (titleEl && (titleEl.textContent || "").trim()) ||
+      (titleEl && extractCleanUiText(titleEl)) ||
       document.title.replace(/\s*[-–|]\s*Google Gemini$/i, "").trim() ||
       "Gemini";
 
@@ -1473,10 +1560,9 @@
       console.error("[wdskOverlay][models] computeStatus trigger parse error:", err);
     }
 
-    const needsLogin = !editor && Boolean(loginMarker);
     return {
       type: "status",
-      gemini_ready: Boolean(editor),
+      gemini_ready: Boolean(editor) && !needsLogin,
       needs_login: needsLogin,
       busy: Boolean(activeStream),
       active_chat_title: activeTitle,
@@ -1554,7 +1640,7 @@
       const href = clickable.getAttribute && clickable.getAttribute("href");
       if (href && (href === "/app" || href === "/app/" || href.endsWith("/app"))) continue;
       const titleNode = clickable.querySelector(".conversation-title") || clickable;
-      const title = (titleNode.textContent || "").replace(/\s+/g, " ").trim();
+      const title = extractCleanUiText(titleNode);
       if (!title || title.length < 1) continue;
       seen.add(clickable);
       items.push({ el: clickable, title, href: clickable.href || href || "" });
@@ -1773,6 +1859,19 @@
       return;
     }
 
+    if (detectNeedsLogin()) {
+      const st = computeStatus();
+      emitToRust(st);
+      emitToRust({
+        type: "error",
+        request_id: requestId,
+        code: "NOT_LOGGED_IN",
+        message: "Требуется вход в аккаунт Google. Войдите в открывшемся окне Gemini.",
+        recoverable: true,
+      });
+      return;
+    }
+
     const editor = queryFirst(SELECTORS.editor);
     if (!editor) {
       const st = computeStatus();
@@ -1857,8 +1956,16 @@
 
   async function handleSendPrompt(cmd) {
     const requestId = cmd && cmd.request_id ? cmd.request_id : null;
+    const hasFiles = Boolean(
+      (cmd && cmd.staged_upload_id) ||
+        (cmd && Array.isArray(cmd.attachments) && cmd.attachments.length > 0)
+    );
     try {
-      await withTimeout(runSendPromptPipeline(cmd), 25000, "send_prompt pipeline");
+      await withTimeout(
+        runSendPromptPipeline(cmd),
+        hasFiles ? 55000 : 25000,
+        "send_prompt pipeline"
+      );
     } catch (err) {
       console.error("[wdskOverlay] send_prompt failed:", err);
       emitToRust({

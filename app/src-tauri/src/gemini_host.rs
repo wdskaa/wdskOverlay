@@ -67,6 +67,7 @@ pub fn create_gemini_host_with_url(app: &AppHandle, start_url: &str) -> tauri::R
                         "NEEDS_LOGIN",
                         "Требуется вход в Google",
                     );
+                    prompt_login_window_once(&app_for_load);
                 }
             }
         })
@@ -105,6 +106,37 @@ pub fn show_gemini_window(app: &AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
     }
+}
+
+pub fn prompt_login_window_once(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if state.auto_login_prompted.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.idle.cancel();
+    show_gemini_window(app);
+
+    let hotkey = state
+        .config
+        .read()
+        .map(|c| c.hotkey_text.clone())
+        .unwrap_or_else(|_| "Alt+Q".to_string());
+    let target_monitor = state.target_monitor.load(Ordering::SeqCst);
+    let hud = Arc::clone(&state.hud);
+    let app_handle = app.clone();
+    let payload = HudToastPayload {
+        id: 0,
+        kind: "done".to_string(),
+        title: "wdskOverlay — Войдите в аккаунт Google".to_string(),
+        preview: format!("Авторизуйтесь в окне Gemini и закройте его · {hotkey}"),
+        hotkey,
+        duration_ms: 7000,
+    };
+    tauri::async_runtime::spawn(async move {
+        hud.show(app_handle, payload, target_monitor).await;
+    });
 }
 
 pub fn reload_gemini_host(app: &AppHandle) -> Result<(), String> {
@@ -478,7 +510,9 @@ pub fn handle_bridge_event(app: &AppHandle, ev: BridgeEvent) {
 
             if needs_login {
                 fail_pending_prompt(app, "NEEDS_LOGIN", "Требуется вход в Google");
+                prompt_login_window_once(app);
             } else if gemini_ready {
+                state.auto_login_prompted.store(false, Ordering::SeqCst);
                 flush_pending_actions(app);
                 if prev_waking {
                     state.idle.refresh(app.clone());
