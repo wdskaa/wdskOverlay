@@ -1,7 +1,7 @@
 use crate::attachments::FileAttachment;
 use crate::config::gemini_profile_dir;
 use crate::hud_window::{extract_preview_line, HudToastPayload};
-use crate::protocol::{BridgeEvent, ChatMessage, HostCommand};
+use crate::protocol::{BridgeEvent, ChatMessage, HostCommand, ModelsState};
 use crate::state::{AppState, BridgeStatus, PendingNav};
 use crate::tray::update_tray_status;
 use std::fs;
@@ -50,6 +50,10 @@ pub fn create_gemini_host_with_url(app: &AppHandle, start_url: &str) -> tauri::R
                 let current_url = payload.url().as_str().to_string();
                 let host = payload.url().host_str().unwrap_or_default();
                 if host.contains("accounts.google.com") {
+                    let was_needs_login = app_for_load
+                        .try_state::<AppState>()
+                        .and_then(|s| s.bridge_status.read().ok().map(|st| st.needs_login))
+                        .unwrap_or(false);
                     let status = BridgeStatus {
                         gemini_ready: false,
                         needs_login: true,
@@ -62,12 +66,44 @@ pub fn create_gemini_host_with_url(app: &AppHandle, start_url: &str) -> tauri::R
                         ..BridgeStatus::default()
                     };
                     publish_status(&app_for_load, status);
+                    if !was_needs_login {
+                        clear_session_cache(&app_for_load);
+                    }
                     fail_pending_prompt(
                         &app_for_load,
                         "NEEDS_LOGIN",
                         "Требуется вход в Google",
                     );
                     prompt_login_window_once(&app_for_load);
+                } else if host == "gemini.google.com" {
+                    if let Some(state) = app_for_load.try_state::<AppState>() {
+                        let prev = state
+                            .bridge_status
+                            .read()
+                            .map(|s| s.clone())
+                            .unwrap_or_default();
+                        let came_from_accounts = prev
+                            .url
+                            .as_deref()
+                            .map(|u| u.contains("accounts.google.com"))
+                            .unwrap_or(false);
+                        if prev.needs_login && came_from_accounts {
+                            publish_status(
+                                &app_for_load,
+                                BridgeStatus {
+                                    gemini_ready: false,
+                                    needs_login: false,
+                                    busy: false,
+                                    sleeping: false,
+                                    waking: true,
+                                    active_chat_title: None,
+                                    url: Some(current_url),
+                                    active_request_id: None,
+                                    ..BridgeStatus::default()
+                                },
+                            );
+                        }
+                    }
                 }
             }
         })
@@ -82,6 +118,7 @@ pub fn create_gemini_host_with_url(app: &AppHandle, start_url: &str) -> tauri::R
             let _ = win_for_ev.set_skip_taskbar(true);
             if let Some(state) = app_for_ev.try_state::<AppState>() {
                 state.gemini_window_visible.store(false, Ordering::SeqCst);
+                state.auto_login_window_opened.store(false, Ordering::SeqCst);
                 state.idle.refresh(app_for_ev.clone());
             }
         }
@@ -100,11 +137,23 @@ pub fn show_gemini_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(GEMINI_WINDOW_LABEL) {
         if let Some(state) = app.try_state::<AppState>() {
             state.gemini_window_visible.store(true, Ordering::SeqCst);
+            state.auto_login_window_opened.store(false, Ordering::SeqCst);
         }
         let _ = win.set_skip_taskbar(false);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+    }
+}
+
+pub fn hide_gemini_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(GEMINI_WINDOW_LABEL) {
+        let _ = win.hide();
+        let _ = win.set_skip_taskbar(true);
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        state.gemini_window_visible.store(false, Ordering::SeqCst);
+        state.auto_login_window_opened.store(false, Ordering::SeqCst);
     }
 }
 
@@ -117,6 +166,7 @@ pub fn prompt_login_window_once(app: &AppHandle) {
     }
     state.idle.cancel();
     show_gemini_window(app);
+    state.auto_login_window_opened.store(true, Ordering::SeqCst);
 
     let hotkey = state
         .config
@@ -235,6 +285,34 @@ pub fn dispatch_send_prompt(
             timeout_ms,
         },
     )
+}
+
+pub fn clear_session_cache(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if let Ok(mut c) = state.chats.write() {
+        c.clear();
+    }
+    if let Ok(mut h) = state.history.write() {
+        h.clear();
+    }
+    if let Ok(mut hc) = state.history_cache.write() {
+        hc.clear();
+    }
+    if let Ok(mut last) = state.last_chat_url.write() {
+        *last = None;
+    }
+    let empty_models = ModelsState {
+        is_auto: true,
+        ..ModelsState::default()
+    };
+    if let Ok(mut m) = state.models.write() {
+        *m = empty_models.clone();
+    }
+    let _ = app.emit_to("overlay", "gemini:chats", &Vec::<crate::protocol::ChatItem>::new());
+    let _ = app.emit_to("overlay", "gemini:history", &Vec::<ChatMessage>::new());
+    let _ = app.emit_to("overlay", "gemini:models", &empty_models);
 }
 
 pub fn publish_status(app: &AppHandle, status: BridgeStatus) {
@@ -467,10 +545,12 @@ pub fn handle_bridge_event(app: &AppHandle, ev: BridgeEvent) {
             active_reasoning_level,
             is_auto_model,
         } => {
-            if let Some(ref u) = url {
-                if u.starts_with("https://gemini.google.com/") {
-                    if let Ok(mut guard) = state.last_chat_url.write() {
-                        *guard = Some(u.clone());
+            if !needs_login {
+                if let Some(ref u) = url {
+                    if u.starts_with("https://gemini.google.com/") {
+                        if let Ok(mut guard) = state.last_chat_url.write() {
+                            *guard = Some(u.clone());
+                        }
                     }
                 }
             }
@@ -483,13 +563,18 @@ pub fn handle_bridge_event(app: &AppHandle, ev: BridgeEvent) {
             let prev_waking = prev_status.waking;
             let waking = !gemini_ready && !needs_login && prev_waking;
 
-            let resolved_model_name = active_model_name.or(prev_status.active_model_name);
-            let resolved_reasoning = if is_auto_model == Some(true) {
-                None
+            let (resolved_model_name, resolved_reasoning, resolved_is_auto) = if needs_login {
+                (None, None, true)
             } else {
-                active_reasoning_level.or(prev_status.active_reasoning_level)
+                let is_auto = is_auto_model.unwrap_or(prev_status.is_auto_model);
+                let model_name = active_model_name.or(prev_status.active_model_name);
+                let reasoning = if is_auto {
+                    None
+                } else {
+                    active_reasoning_level.or(prev_status.active_reasoning_level)
+                };
+                (model_name, reasoning, is_auto)
             };
-            let resolved_is_auto = is_auto_model.unwrap_or(prev_status.is_auto_model);
 
             publish_status(
                 app,
@@ -509,10 +594,40 @@ pub fn handle_bridge_event(app: &AppHandle, ev: BridgeEvent) {
             );
 
             if needs_login {
+                if !prev_status.needs_login {
+                    clear_session_cache(app);
+                }
                 fail_pending_prompt(app, "NEEDS_LOGIN", "Требуется вход в Google");
                 prompt_login_window_once(app);
             } else if gemini_ready {
-                state.auto_login_prompted.store(false, Ordering::SeqCst);
+                let was_prompted = state.auto_login_prompted.swap(false, Ordering::SeqCst);
+                if prev_status.needs_login || was_prompted {
+                    if state.auto_login_window_opened.swap(false, Ordering::SeqCst) {
+                        hide_gemini_window(app);
+                    }
+                    let hotkey = state
+                        .config
+                        .read()
+                        .map(|c| c.hotkey_text.clone())
+                        .unwrap_or_else(|_| "Alt+Q".to_string());
+                    let target_monitor = state.target_monitor.load(Ordering::SeqCst);
+                    let hud = Arc::clone(&state.hud);
+                    let app_handle = app.clone();
+                    let payload = HudToastPayload {
+                        id: 0,
+                        kind: "done".to_string(),
+                        title: "Вход в Google выполнен".to_string(),
+                        preview: format!("Gemini готов к работе · {hotkey}"),
+                        hotkey,
+                        duration_ms: 4200,
+                    };
+                    tauri::async_runtime::spawn(async move {
+                        hud.show(app_handle, payload, target_monitor).await;
+                    });
+                    let _ = dispatch_to_gemini(app, &HostCommand::GetChats);
+                    let _ = dispatch_to_gemini(app, &HostCommand::GetModels);
+                    state.idle.refresh(app.clone());
+                }
                 flush_pending_actions(app);
                 if prev_waking {
                     state.idle.refresh(app.clone());

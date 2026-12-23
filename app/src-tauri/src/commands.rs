@@ -163,7 +163,15 @@ pub fn get_bridge_state(state: State<'_, AppState>) -> BridgeSnapshot {
 
 #[tauri::command]
 pub async fn refresh_chats(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    if app.get_webview_window(GEMINI_WINDOW_LABEL).is_none() {
+    let status = state
+        .bridge_status
+        .read()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    if status.needs_login {
+        return Ok(());
+    }
+    if app.get_webview_window(GEMINI_WINDOW_LABEL).is_none() || !status.gemini_ready {
         state.idle.cancel();
         state.idle.ensure_gemini(&app, false).await?;
         return Ok(());
@@ -180,6 +188,14 @@ pub fn select_chat(
     url: String,
     id: Option<String>,
 ) -> Result<(), String> {
+    let status = state
+        .bridge_status
+        .read()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    if status.needs_login {
+        return Ok(());
+    }
     if let Ok(mut p) = state.pending_prompt.lock() {
         *p = None;
     }
@@ -225,6 +241,14 @@ pub fn select_chat(
 
 #[tauri::command]
 pub fn new_chat(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let status = state
+        .bridge_status
+        .read()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    if status.needs_login {
+        return Ok(());
+    }
     if let Ok(mut p) = state.pending_prompt.lock() {
         *p = None;
     }
@@ -267,7 +291,15 @@ pub async fn read_dropped_files(paths: Vec<String>) -> Result<Vec<FileAttachment
 
 #[tauri::command]
 pub async fn get_models(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    if app.get_webview_window(GEMINI_WINDOW_LABEL).is_none() {
+    let status = state
+        .bridge_status
+        .read()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    if status.needs_login {
+        return Ok(());
+    }
+    if app.get_webview_window(GEMINI_WINDOW_LABEL).is_none() || !status.gemini_ready {
         state.idle.cancel();
         state.idle.ensure_gemini(&app, false).await?;
         return Ok(());

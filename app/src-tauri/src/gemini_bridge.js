@@ -1,4 +1,60 @@
 (() => {
+  const BANNER_ID = "wdsk-overlay-login-banner";
+
+  function buildLoginBannerEl(onDismiss) {
+    const bar = document.createElement("div");
+    bar.id = BANNER_ID;
+    bar.style.cssText =
+      "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+      "display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;" +
+      "background:rgba(13,17,28,0.94);color:#f4f4f5;font:500 13px/1.35 system-ui,-apple-system,sans-serif;" +
+      "border:1px solid rgba(56,189,248,0.45);box-shadow:0 8px 32px rgba(0,0,0,0.45);backdrop-filter:blur(12px);";
+
+    const dot = document.createElement("span");
+    dot.style.cssText =
+      "width:8px;height:8px;border-radius:999px;background:#fbbf24;box-shadow:0 0 8px #fbbf24;flex-shrink:0;";
+
+    const msg = document.createElement("span");
+    const bold = document.createElement("strong");
+    bold.textContent = "wdskOverlay: ";
+    msg.appendChild(bold);
+    msg.appendChild(
+      document.createTextNode(
+        "Войдите в аккаунт Google — после входа окно закроется само."
+      )
+    );
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "✕";
+    btn.style.cssText =
+      "margin-left:4px;background:rgba(255,255,255,0.1);color:#e4e4e7;border:0;" +
+      "border-radius:8px;padding:3px 8px;cursor:pointer;font-size:12px;";
+    btn.addEventListener("click", () => {
+      bar.remove();
+      if (typeof onDismiss === "function") onDismiss();
+    });
+
+    bar.appendChild(dot);
+    bar.appendChild(msg);
+    bar.appendChild(btn);
+    return bar;
+  }
+
+  // Keep a clean Trusted-Types-safe login banner visible on accounts.google.com OAuth pages too
+  if (window.top === window && window.location.hostname === "accounts.google.com") {
+    const mountOAuthBanner = () => {
+      if (!document.body || document.getElementById(BANNER_ID)) return;
+      document.body.appendChild(buildLoginBannerEl(null));
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", mountOAuthBanner, { once: true });
+    } else {
+      mountOAuthBanner();
+    }
+    return;
+  }
+
   // Critical for Windows WebView2: initialization_script runs in subframes and OAuth redirects too.
   if (window.top !== window || window.location.origin !== "https://gemini.google.com") {
     return;
@@ -7,6 +63,9 @@
     return;
   }
   window.__wdskBridgeInitialized = true;
+
+  const pageMountedAt = performance.now();
+  const HYDRATION_GRACE_MS = 3000;
 
   const SELECTORS = {
     editor: [
@@ -119,9 +178,21 @@
     ],
     loginMarkers: [
       "a[href*='accounts.google.com/ServiceLogin']",
-      "a[href*='accounts.google.com']",
-      "button[aria-label*='Sign in']",
-      "button[aria-label*='Войти']",
+      "a[href*='accounts.google.com/v3/signin']",
+      "a[href*='accounts.google.com/InteractiveLogin']",
+      "a[href*='accounts.google.com/AccountChooser']",
+      "button[aria-label='Sign in']",
+      "button[aria-label='Войти']",
+      "[role='dialog'] a[href*='ServiceLogin']",
+    ],
+    loggedInMarkers: [
+      "a[href*='SignOutOptions']",
+      "a[href*='myaccount.google.com']",
+      "a[aria-label*='Google Account']",
+      "button[aria-label*='Google Account']",
+      "a[aria-label*='Аккаунт Google']",
+      "button[aria-label*='Аккаунт Google']",
+      "conversations-list a[href*='/app/']",
     ],
   };
 
@@ -812,19 +883,6 @@
     }
 
     // Fallback for newer Gemini Agent / input-bar layouts: look for a menu/dropdown button inside the editor's input container
-    if (detectNeedsLogin()) {
-      const st = computeStatus();
-      emitToRust(st);
-      emitToRust({
-        type: "error",
-        request_id: requestId,
-        code: "NOT_LOGGED_IN",
-        message: "Требуется вход в аккаунт Google. Войдите в открывшемся окне Gemini.",
-        recoverable: true,
-      });
-      return;
-    }
-
     const editor = queryFirst(SELECTORS.editor);
     const inputRoot =
       editor &&
@@ -1248,16 +1306,19 @@
   }
 
   async function handleGetModels() {
+    if (detectAuthState() !== "logged_in") {
+      return false;
+    }
     if (uiMenuBusy || activeStream) {
       console.info("[wdskOverlay][models] Skipped get_models (busy/streaming)");
       emitToRust({ type: "models_list", ...lastKnownModelsState });
-      return;
+      return lastKnownModelsState.models.length > 0;
     }
     const trigger = findModelSwitcherTrigger();
     if (!trigger) {
       console.info("[wdskOverlay][models] Model switcher trigger not found in DOM");
       emitToRust({ type: "models_list", ...lastKnownModelsState });
-      return;
+      return false;
     }
 
     uiMenuBusy = true;
@@ -1272,7 +1333,7 @@
         console.info("[wdskOverlay][models] Menu panel did not open after click");
         closeCdkMenu();
         emitToRust({ type: "models_list", ...lastKnownModelsState });
-        return;
+        return false;
       }
       await sleep(150);
       const subReasoning = await openAndReadReasoningSubmenu(panel);
@@ -1289,19 +1350,22 @@
           levels: subReasoning.map((r) => `${r.label}${r.selected ? "*" : ""}`),
         })
       );
-      lastKnownModelsState = parsed.state;
       closeCdkMenu();
       await sleep(100);
-      if (findOpenCdkMenu()) {
-        trigger.click();
-        await sleep(80);
+      if (parsed.state.models.length === 0) {
+        emitToRust({ type: "models_list", ...lastKnownModelsState });
+        return false;
       }
+      lastKnownModelsState = parsed.state;
+      syncState.models.done = true;
       emitToRust({ type: "models_list", ...parsed.state });
       pushStatus();
+      return true;
     } catch (err) {
       console.error("[wdskOverlay][models] get_models failed:", err);
       closeCdkMenu();
       emitToRust({ type: "models_list", ...lastKnownModelsState });
+      return false;
     } finally {
       uiMenuBusy = false;
     }
@@ -1460,71 +1524,91 @@
     return (clone.textContent || "").replace(/\s+/g, " ").trim();
   }
 
-  function detectNeedsLogin() {
-    if (window.location.hostname.includes("accounts.google.com")) return true;
+  let loginBannerDismissed = false;
+
+  function detectAuthState() {
+    if (window.location.hostname.includes("accounts.google.com")) {
+      return "needs_login";
+    }
+
+    // 1. Strict guest / login markers (never match logged-in SignOutOptions or myaccount links)
     for (const sel of SELECTORS.loginMarkers) {
       try {
         for (const el of document.querySelectorAll(sel)) {
-          if (isVisible(el)) return true;
+          if (isVisible(el)) return "needs_login";
         }
       } catch {
         // ignore
       }
     }
-    // Guest mode on gemini.google.com/app still renders the editor, but shows a visible "Войти" / "Sign in" CTA button
-    const ctas = document.querySelectorAll("header a, header button, top-bar a, top-bar button, a[href*='ServiceLogin'], button");
-    for (const el of ctas) {
+
+    const topCtas = document.querySelectorAll("a, button");
+    for (const el of topCtas) {
       if (!isVisible(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.top >= 140) continue;
+      const href = (el.getAttribute("href") || "").toLowerCase();
+      if (href.includes("signoutoptions") || href.includes("myaccount.google.com")) continue;
       const txt = extractCleanUiText(el).toLowerCase();
       if (txt === "войти" || txt === "sign in" || txt === "log in") {
-        const rect = el.getBoundingClientRect();
-        if (rect.top >= 0 && rect.top < 140) return true;
+        return "needs_login";
       }
     }
-    return false;
+
+    // 2. Positive logged-in markers (Google Account profile link, avatar, or sidebar chats)
+    for (const sel of SELECTORS.loggedInMarkers) {
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          if (isVisible(el)) return "logged_in";
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const avatars = document.querySelectorAll("img[src*='lh3.googleusercontent.com']");
+    for (const img of avatars) {
+      if (!isVisible(img)) continue;
+      const rect = img.getBoundingClientRect();
+      if (rect.top >= 0 && rect.top < 160 && rect.width >= 20 && rect.width <= 64) {
+        return "logged_in";
+      }
+    }
+
+    // 3. Fail-open after hydration grace period if editor is mounted and no guest signal appeared
+    const editor = queryFirst(SELECTORS.editor);
+    if (editor && performance.now() - pageMountedAt >= HYDRATION_GRACE_MS) {
+      return "logged_in";
+    }
+
+    return "hydrating";
+  }
+
+  function detectNeedsLogin() {
+    return detectAuthState() === "needs_login";
   }
 
   function syncLoginBanner(needsLogin) {
-    const id = "wdsk-overlay-login-banner";
-    const existing = document.getElementById(id);
+    const existing = document.getElementById(BANNER_ID);
     if (!needsLogin) {
+      loginBannerDismissed = false;
       if (existing) existing.remove();
       return;
     }
-    if (existing || !document.body) return;
-    const bar = document.createElement("div");
-    bar.id = id;
-    bar.style.cssText =
-      "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
-      "display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;" +
-      "background:rgba(13,17,28,0.94);color:#f4f4f5;font:500 13px/1.35 system-ui,-apple-system,sans-serif;" +
-      "border:1px solid rgba(56,189,248,0.45);box-shadow:0 8px 32px rgba(0,0,0,0.45);backdrop-filter:blur(12px);";
-    bar.innerHTML =
-      "<span style='width:8px;height:8px;border-radius:999px;background:#fbbf24;box-shadow:0 0 8px #fbbf24;flex-shrink:0'></span>" +
-      "<span><b>wdskOverlay:</b> Войдите в аккаунт Google — после входа просто закройте это окно.</span>" +
-      "<button type='button' style='margin-left:4px;background:rgba(255,255,255,0.1);color:#e4e4e7;border:0;border-radius:8px;padding:3px 8px;cursor:pointer;font-size:12px'>✕</button>";
-    const btn = bar.querySelector("button");
-    if (btn) btn.onclick = () => bar.remove();
-    document.body.appendChild(bar);
+    if (loginBannerDismissed || existing || !document.body) return;
+    document.body.appendChild(
+      buildLoginBannerEl(() => {
+        loginBannerDismissed = true;
+      })
+    );
   }
 
   // --- Status, Chats & History ---
   function computeStatus() {
-    if (detectNeedsLogin()) {
-      const st = computeStatus();
-      emitToRust(st);
-      emitToRust({
-        type: "error",
-        request_id: requestId,
-        code: "NOT_LOGGED_IN",
-        message: "Требуется вход в аккаунт Google. Войдите в открывшемся окне Gemini.",
-        recoverable: true,
-      });
-      return;
-    }
-
     const editor = queryFirst(SELECTORS.editor);
-    const needsLogin = detectNeedsLogin();
+    const authState = detectAuthState();
+    const needsLogin = authState === "needs_login";
+    const geminiReady = authState === "logged_in" && Boolean(editor);
     syncLoginBanner(needsLogin);
 
     const titleEl = queryFirst(SELECTORS.activeChatTitle);
@@ -1534,35 +1618,35 @@
       "Gemini";
 
     let modelFields = {};
-    try {
-      const trigger = findModelSwitcherTrigger();
-      if (trigger) {
-        const triggerInfo = parseTriggerText(extractSpacedText(trigger));
-        if (triggerInfo.modelName) {
-          // If trigger button shows only "Neon" (Gemini omits default reasoning like "Низкий" on the pill),
-          // preserve the last known reasoning level when the model name matches.
-          const sameModelAsKnown =
-            lastKnownModelsState.active_model_name &&
-            lastKnownModelsState.active_model_name.toLowerCase() ===
-              triggerInfo.modelName.toLowerCase();
-          const resolvedReasoning = triggerInfo.isAuto
-            ? null
-            : triggerInfo.reasoningLevel ||
-              (sameModelAsKnown ? lastKnownModelsState.active_reasoning_level : null);
-          modelFields = {
-            active_model_name: triggerInfo.modelName,
-            active_reasoning_level: resolvedReasoning,
-            is_auto_model: triggerInfo.isAuto,
-          };
+    if (geminiReady) {
+      try {
+        const trigger = findModelSwitcherTrigger();
+        if (trigger) {
+          const triggerInfo = parseTriggerText(extractSpacedText(trigger));
+          if (triggerInfo.modelName) {
+            const sameModelAsKnown =
+              lastKnownModelsState.active_model_name &&
+              lastKnownModelsState.active_model_name.toLowerCase() ===
+                triggerInfo.modelName.toLowerCase();
+            const resolvedReasoning = triggerInfo.isAuto
+              ? null
+              : triggerInfo.reasoningLevel ||
+                (sameModelAsKnown ? lastKnownModelsState.active_reasoning_level : null);
+            modelFields = {
+              active_model_name: triggerInfo.modelName,
+              active_reasoning_level: resolvedReasoning,
+              is_auto_model: triggerInfo.isAuto,
+            };
+          }
         }
+      } catch (err) {
+        console.error("[wdskOverlay][models] computeStatus trigger parse error:", err);
       }
-    } catch (err) {
-      console.error("[wdskOverlay][models] computeStatus trigger parse error:", err);
     }
 
     return {
       type: "status",
-      gemini_ready: Boolean(editor) && !needsLogin,
+      gemini_ready: geminiReady,
       needs_login: needsLogin,
       busy: Boolean(activeStream),
       active_chat_title: activeTitle,
@@ -1648,46 +1732,79 @@
     return items;
   }
 
-  async function extractSidebarChats() {
-    let items = findSidebarChatElements();
-    if (items.length === 0) {
-      const toggle = queryFirst(SELECTORS.sidebarToggle);
-      if (toggle) {
-        toggle.click();
-        await sleep(300);
-        items = findSidebarChatElements();
-      }
+  function isSidebarExpanded() {
+    const toggle = queryFirst(SELECTORS.sidebarToggle);
+    if (toggle && toggle.getAttribute("aria-expanded") === "true") {
+      return true;
+    }
+    const nav = document.querySelector("bard-sidenav, side-navigation-v2, conversations-list");
+    if (nav && isVisible(nav)) {
+      const rect = nav.getBoundingClientRect();
+      if (rect.width >= 140) return true;
+    }
+    return false;
+  }
+
+  let chatsExtractPromise = null;
+
+  async function extractSidebarChats(options = {}) {
+    if (detectAuthState() !== "logged_in") {
+      return [];
+    }
+    if (chatsExtractPromise) {
+      return chatsExtractPromise;
     }
 
-    const chats = [];
-    const seenKeys = new Set();
-    for (let i = 0; i < items.length; i++) {
-      const { title, href } = items[i];
-      let fullUrl = "";
-      if (href) {
-        try {
-          fullUrl = new URL(href, window.location.origin).toString();
-        } catch {
-          fullUrl = "";
+    chatsExtractPromise = (async () => {
+      let items = findSidebarChatElements();
+      if (items.length === 0 && options.allowToggle !== false && !isSidebarExpanded()) {
+        const toggle = queryFirst(SELECTORS.sidebarToggle);
+        if (toggle) {
+          toggle.click();
+          await sleep(300);
+          items = findSidebarChatElements();
         }
       }
-      const idMatch = fullUrl.match(/\/app\/([^/?#]+)/);
-      const id = idMatch ? idMatch[1] : `dom:${i}:${title.slice(0, 32)}`;
-      const url = fullUrl || id;
-      const dedupeKey = fullUrl || title;
-      if (seenKeys.has(dedupeKey)) continue;
-      seenKeys.add(dedupeKey);
 
-      chats.push({
-        id,
-        title: title.slice(0, 80),
-        url,
-      });
-      if (chats.length >= 40) break;
-    }
+      const chats = [];
+      const seenKeys = new Set();
+      for (let i = 0; i < items.length; i++) {
+        const { title, href } = items[i];
+        let fullUrl = "";
+        if (href) {
+          try {
+            fullUrl = new URL(href, window.location.origin).toString();
+          } catch {
+            fullUrl = "";
+          }
+        }
+        const idMatch = fullUrl.match(/\/app\/([^/?#]+)/);
+        const id = idMatch ? idMatch[1] : `dom:${i}:${title.slice(0, 32)}`;
+        const url = fullUrl || id;
+        const dedupeKey = fullUrl || title;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
 
-    emitToRust({ type: "chats_list", chats });
-    return chats;
+        chats.push({
+          id,
+          title: title.slice(0, 80),
+          url,
+        });
+        if (chats.length >= 40) break;
+      }
+
+      if (chats.length > 0) {
+        syncState.chats.done = true;
+      }
+      if (chats.length > 0 || !options.skipEmptyEmit) {
+        emitToRust({ type: "chats_list", chats });
+      }
+      return chats;
+    })().finally(() => {
+      chatsExtractPromise = null;
+    });
+
+    return chatsExtractPromise;
   }
 
   function getHistoryDomSignature() {
@@ -2145,39 +2262,133 @@
     }
   };
 
-  let initialChatsFetched = false;
-  let initialHistoryFetched = false;
-  let initialModelsFetched = false;
+  const SYNC_BACKOFF_MS = [0, 1200, 2500, 4500, 7500, 12000];
+  let syncInFlight = false;
   let lastStatusKey = "";
-  const syncLoop = async () => {
-    const st = computeStatus();
-    const key = `${st.gemini_ready}|${st.needs_login}|${st.busy}|${st.url}|${st.active_chat_title}|${st.active_model_name}|${st.active_reasoning_level}|${st.is_auto_model}`;
-    if (key !== lastStatusKey) {
-      const ok = await emitToRust(st);
-      if (ok) {
-        lastStatusKey = key;
-      }
-    }
-    if (st.gemini_ready && lastStatusKey) {
-      if (!initialChatsFetched) {
-        const found = await extractSidebarChats();
-        if (found.length > 0) initialChatsFetched = true;
-      }
-      if (!initialHistoryFetched && !activeStream) {
-        initialHistoryFetched = true;
-        extractHistory();
-      }
-      if (!initialModelsFetched && !activeStream && !uiMenuBusy && findModelSwitcherTrigger()) {
-        initialModelsFetched = true;
-        void handleGetModels();
-      }
-    }
+  let lastObservedAuth = "hydrating";
+  let lastObservedUrl = window.location.href;
+  let syncState = {
+    chats: { done: false, attempts: 0, nextAt: 0, maxAttempts: 6 },
+    history: { done: false, attempts: 0, nextAt: 0, maxAttempts: 6 },
+    models: { done: false, attempts: 0, nextAt: 0, maxAttempts: 8 },
   };
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(syncLoop, 500), { once: true });
-  } else {
-    setTimeout(syncLoop, 500);
+  function resetSyncState() {
+    syncState = {
+      chats: { done: false, attempts: 0, nextAt: 0, maxAttempts: 6 },
+      history: { done: false, attempts: 0, nextAt: 0, maxAttempts: 6 },
+      models: { done: false, attempts: 0, nextAt: 0, maxAttempts: 8 },
+    };
   }
-  setInterval(syncLoop, 2500);
+
+  function scheduleNextRetry(channel) {
+    channel.attempts += 1;
+    const delay =
+      SYNC_BACKOFF_MS[Math.min(channel.attempts, SYNC_BACKOFF_MS.length - 1)];
+    channel.nextAt = performance.now() + delay;
+    if (channel.attempts >= channel.maxAttempts) {
+      channel.done = true;
+    }
+  }
+
+  async function runSyncTick() {
+    if (syncInFlight) return;
+    syncInFlight = true;
+    let nextDelay = 2500;
+
+    try {
+      const authState = detectAuthState();
+      const curUrl = window.location.href;
+
+      if (authState !== lastObservedAuth) {
+        lastObservedAuth = authState;
+        lastStatusKey = "";
+        if (authState === "logged_in") {
+          resetSyncState();
+        }
+      }
+
+      if (curUrl !== lastObservedUrl) {
+        lastObservedUrl = curUrl;
+        syncState.history = { done: false, attempts: 0, nextAt: 0, maxAttempts: 6 };
+        if (/\/app\/[^/?#]+/.test(curUrl)) {
+          syncState.chats = { done: false, attempts: 0, nextAt: 0, maxAttempts: 3 };
+        }
+      }
+
+      const st = computeStatus();
+      const key = `${st.gemini_ready}|${st.needs_login}|${st.busy}|${st.url}|${st.active_chat_title}|${st.active_model_name}|${st.active_reasoning_level}|${st.is_auto_model}`;
+      if (key !== lastStatusKey) {
+        const ok = await emitToRust(st);
+        if (ok) {
+          lastStatusKey = key;
+        }
+      }
+
+      const now = performance.now();
+      if (st.gemini_ready && !st.needs_login && !activeStream) {
+        if (!syncState.chats.done && now >= syncState.chats.nextAt) {
+          const isLastAttempt = syncState.chats.attempts + 1 >= syncState.chats.maxAttempts;
+          const found = await extractSidebarChats({
+            allowToggle: syncState.chats.attempts === 0,
+            skipEmptyEmit: !isLastAttempt,
+          });
+          if (found.length > 0) {
+            syncState.chats.done = true;
+          } else {
+            scheduleNextRetry(syncState.chats);
+          }
+        }
+
+        if (!syncState.history.done && now >= syncState.history.nextAt) {
+          const isChatPage = /\/app\/[^/?#]+/.test(window.location.href);
+          if (!isChatPage) {
+            syncState.history.done = true;
+          } else {
+            const msgs = extractHistory();
+            if (msgs.length > 0) {
+              syncState.history.done = true;
+            } else {
+              scheduleNextRetry(syncState.history);
+            }
+          }
+        }
+
+        if (!syncState.models.done && !uiMenuBusy && now >= syncState.models.nextAt) {
+          const ok = await handleGetModels();
+          if (ok) {
+            syncState.models.done = true;
+          } else {
+            scheduleNextRetry(syncState.models);
+          }
+        }
+      }
+
+      const needsMoreSync =
+        st.gemini_ready &&
+        (!syncState.chats.done || !syncState.history.done || !syncState.models.done);
+      nextDelay =
+        authState === "hydrating"
+          ? 600
+          : authState === "needs_login"
+            ? 1200
+            : needsMoreSync
+              ? 900
+              : 2500;
+    } catch (err) {
+      console.error("[wdskOverlay] runSyncTick error:", err);
+      nextDelay = 1500;
+    } finally {
+      syncInFlight = false;
+      setTimeout(runSyncTick, nextDelay);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(runSyncTick, 400), {
+      once: true,
+    });
+  } else {
+    setTimeout(runSyncTick, 400);
+  }
 })();
