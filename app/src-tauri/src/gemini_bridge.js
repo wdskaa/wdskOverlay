@@ -1491,16 +1491,17 @@
   }
 
   function extractUserQueryText(node) {
-    // 1. Prefer explicit visible query lines (never contain screen-reader "Ваш запрос" / "You said" spans)
+    // 1. Prefer explicit visible query lines (note: Gemini puts aria-hidden="true" on visible text
+    //    while keeping a duplicate "Ваш запрос ..." in .cdk-visually-hidden for screen readers)
     const lines = Array.from(node.querySelectorAll(".query-text-line"))
-      .filter((el) => !el.closest(".cdk-visually-hidden, .visually-hidden, [aria-hidden='true']"))
+      .filter((el) => !el.closest(".cdk-visually-hidden, .visually-hidden, .sr-only"))
       .map((el) => (el.innerText || el.textContent || "").trim())
       .filter(Boolean);
     if (lines.length > 0) {
       return lines.join("\n").trim();
     }
 
-    // 2. Fallback: clone query container and strip all visually-hidden / accessibility / icon nodes
+    // 2. Fallback: clone query container and strip ONLY visually-hidden screen-reader & icon nodes
     const textEl =
       node.querySelector(".query-text") ||
       node.querySelector(".user-query-bubble-with-background") ||
@@ -1509,7 +1510,7 @@
     const clone = textEl.cloneNode(true);
     if (clone && clone.querySelectorAll) {
       for (const hidden of clone.querySelectorAll(
-        ".cdk-visually-hidden, .visually-hidden, .sr-only, [aria-hidden='true'], button, mat-icon, gem-icon, svg"
+        ".cdk-visually-hidden, .visually-hidden, .sr-only, button, mat-icon, gem-icon, svg"
       )) {
         hidden.remove();
       }
