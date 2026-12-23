@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "Custom glass tray popup window capability",
+  "windows": ["tray"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "allow-tray-resize",
+    "allow-tray-hide",
+    "allow-tray-open-overlay",
+    "allow-tray-open-settings",
+    "allow-open-gemini-window",
+    "allow-get-bridge-state",
+    "allow-refresh-chats",
+    "allow-get-autostart",
+    "allow-set-autostart",
+    "allow-reload-gemini-host",
+    "allow-quit-app"
+  ]
+}

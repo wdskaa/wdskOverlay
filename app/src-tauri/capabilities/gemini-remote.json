@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "gemini-remote",
+  "description": "Minimal capability allowing embedded gemini-host page to invoke bridge_event",
+  "local": false,
+  "windows": ["gemini-host"],
+  "remote": {
+    "urls": ["https://gemini.google.com/*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-bridge-event"
+  ]
+}

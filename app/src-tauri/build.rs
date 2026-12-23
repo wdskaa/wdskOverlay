@@ -1,0 +1,36 @@
+fn main() {
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "bridge_event",
+                "hud_ready",
+                "tray_resize",
+                "tray_hide",
+                "tray_open_overlay",
+                "tray_open_settings",
+                "reload_gemini_host",
+                "quit_app",
+                "overlay_ready",
+                "overlay_painted",
+                "hide_overlay",
+                "open_gemini_window",
+                "resize_overlay_height",
+                "get_bridge_state",
+                "refresh_chats",
+                "select_chat",
+                "new_chat",
+                "read_dropped_files",
+                "get_models",
+                "select_model",
+                "send_prompt",
+                "abort_prompt",
+                "get_config",
+                "update_config",
+                "get_autostart",
+                "set_autostart",
+                "copy_to_clipboard",
+            ]),
+        ),
+    )
+    .expect("failed to run tauri-build");
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for wdskOverlay",
+  "windows": ["overlay"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-start-dragging",
+    "core:webview:default",
+    "global-shortcut:default",
+    "allow-overlay-ready",
+    "allow-overlay-painted",
+    "allow-hide-overlay",
+    "allow-open-gemini-window",
+    "allow-resize-overlay-height",
+    "allow-get-bridge-state",
+    "allow-refresh-chats",
+    "allow-select-chat",
+    "allow-new-chat",
+    "allow-read-dropped-files",
+    "allow-get-models",
+    "allow-select-model",
+    "allow-send-prompt",
+    "allow-abort-prompt",
+    "allow-get-config",
+    "allow-update-config",
+    "allow-get-autostart",
+    "allow-set-autostart",
+    "allow-copy-to-clipboard"
+  ]
+}

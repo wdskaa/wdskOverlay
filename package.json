@@ -1,0 +1,11 @@
+{
+  "name": "wdsk-overlay",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "npm --prefix app run tauri dev",
+    "build": "npm --prefix app run tauri build",
+    "typecheck": "npm --prefix app run typecheck",
+    "build:web": "npm --prefix app run build"
+  }
+}

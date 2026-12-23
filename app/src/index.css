@@ -1,0 +1,247 @@
+@import "tailwindcss";
+@import "highlight.js/styles/github-dark-dimmed.css";
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  color: #f4f4f5;
+  color-scheme: dark;
+  font-family: "Segoe UI Variable", "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.35);
+}
+
+/* Dark Aurora Glass outer border + volumetric glow */
+.aurora-shell {
+  background: linear-gradient(
+    135deg,
+    rgba(46, 242, 165, 0.42) 0%,
+    rgba(56, 189, 248, 0.34) 48%,
+    rgba(139, 92, 246, 0.45) 100%
+  );
+  box-shadow:
+    0 12px 28px -8px rgba(0, 0, 0, 0.78),
+    -6px -4px 20px -8px rgba(46, 242, 165, 0.28),
+    6px 6px 22px -8px rgba(139, 92, 246, 0.32),
+    0 0 14px -4px rgba(56, 189, 248, 0.18);
+}
+
+.aurora-surface {
+  background:
+    radial-gradient(62% 58% at 0% 0%, rgba(46, 242, 165, 0.1) 0%, transparent 72%),
+    radial-gradient(60% 58% at 100% 100%, rgba(139, 92, 246, 0.12) 0%, transparent 72%),
+    rgba(9, 12, 18, 0.95);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.aurora-btn-primary {
+  background: linear-gradient(135deg, #2ef2a5 0%, #38bdf8 52%, #8b5cf6 100%);
+  box-shadow: 0 4px 16px -4px rgba(56, 189, 248, 0.45);
+}
+.aurora-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+/* Markdown typography tuned for Dark Aurora Glass */
+.md-body {
+  font-size: 0.875rem;
+  line-height: 1.62;
+  color: #e4e7ee;
+  user-select: text;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.md-body p {
+  margin: 0.45rem 0;
+}
+.md-body p:first-child {
+  margin-top: 0;
+}
+.md-body p:last-child {
+  margin-bottom: 0;
+}
+.md-body h1,
+.md-body h2,
+.md-body h3 {
+  font-weight: 600;
+  color: #f8fafc;
+  margin: 0.8rem 0 0.35rem;
+}
+.md-body h1 { font-size: 1.08rem; }
+.md-body h2 { font-size: 1rem; }
+.md-body h3 { font-size: 0.93rem; }
+.md-body ul,
+.md-body ol {
+  margin: 0.4rem 0;
+  padding-left: 1.3rem;
+}
+.md-body ul { list-style: disc; }
+.md-body ol { list-style: decimal; }
+.md-body li { margin: 0.18rem 0; }
+.md-body blockquote {
+  border-left: 2px solid rgba(56, 189, 248, 0.6);
+  padding-left: 0.7rem;
+  margin: 0.45rem 0;
+  color: #94a3b8;
+}
+.md-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.55rem 0;
+  font-size: 0.82rem;
+  display: block;
+  overflow-x: auto;
+}
+.md-body th,
+.md-body td {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0.32rem 0.55rem;
+  text-align: left;
+}
+.md-body th {
+  background: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+.md-body :not(pre) > code {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  padding: 0.08rem 0.34rem;
+  border-radius: 0.3rem;
+  font-size: 0.84em;
+  color: #7dd3fc;
+}
+.md-body a {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+/* Pulse dot for thinking */
+@keyframes auroraPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+.aurora-pulse {
+  animation: auroraPulse 1.4s ease-in-out infinite;
+}
+
+/* Click-through HUD toast animations (top-right entry/exit) */
+@keyframes wdskHudEnterRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, -14px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wdskHudExitRight {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(20px, -14px, 0) scale(0.97);
+  }
+}
+
+@keyframes wdskHudDrain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.wdsk-hud-enter {
+  animation: wdskHudEnterRight 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wdsk-hud-exit {
+  animation: wdskHudExitRight 280ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.wdsk-hud-countdown {
+  transform-origin: left center;
+  animation-name: wdskHudDrain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Overlay enter / exit animations (Alt+Q / Esc) */
+@keyframes wdskOverlayEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wdskOverlayExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.975);
+  }
+}
+
+.wdsk-overlay-enter {
+  animation: wdskOverlayEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.wdsk-overlay-exit {
+  animation: wdskOverlayExit 155ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* Smooth inline accordion drawer for chat list */
+.wdsk-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 170ms ease;
+}
+
+.wdsk-drawer[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.wdsk-drawer > div {
+  overflow: hidden;
+}
