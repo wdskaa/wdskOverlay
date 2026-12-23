@@ -32,19 +32,27 @@ pub struct BridgeSnapshot {
 }
 
 #[tauri::command]
-pub fn bridge_event(app: AppHandle, payload: BridgeEvent) {
+pub async fn bridge_event(app: AppHandle, payload: BridgeEvent) {
     handle_bridge_event(&app, payload);
 }
 
 #[tauri::command]
-pub fn hud_ready(app: AppHandle, state: State<'_, AppState>) -> Option<HudToastPayload> {
+pub async fn hud_ready(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<HudToastPayload>, String> {
     let target_monitor = state.target_monitor.load(Ordering::SeqCst);
-    state.hud.mark_ready(app, target_monitor)
+    Ok(state.hud.mark_ready(app, target_monitor))
 }
 
 #[tauri::command]
-pub fn tray_resize(app: AppHandle, state: State<'_, AppState>, height: f64) {
+pub async fn tray_resize(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    height: f64,
+) -> Result<(), String> {
     state.tray_window.resize(&app, height);
+    Ok(())
 }
 
 #[tauri::command]
@@ -109,11 +117,12 @@ pub fn overlay_painted(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub fn hide_overlay(app: AppHandle, state: State<'_, AppState>) {
+pub async fn hide_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("overlay") {
         winapi_window::hide_and_restore_focus(&win, &state);
     }
     state.idle.refresh(app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -129,10 +138,15 @@ pub async fn open_gemini_window(app: AppHandle, state: State<'_, AppState>) -> R
 }
 
 #[tauri::command]
-pub fn resize_overlay_height(app: AppHandle, state: State<'_, AppState>, height: u32) {
+pub async fn resize_overlay_height(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    height: u32,
+) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("overlay") {
         winapi_window::resize_overlay_height(&win, &state, height);
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -182,7 +196,7 @@ pub async fn refresh_chats(app: AppHandle, state: State<'_, AppState>) -> Result
 }
 
 #[tauri::command]
-pub fn select_chat(
+pub async fn select_chat(
     app: AppHandle,
     state: State<'_, AppState>,
     url: String,
@@ -240,7 +254,7 @@ pub fn select_chat(
 }
 
 #[tauri::command]
-pub fn new_chat(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn new_chat(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let status = state
         .bridge_status
         .read()
@@ -308,7 +322,7 @@ pub async fn get_models(app: AppHandle, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
-pub fn select_model(
+pub async fn select_model(
     app: AppHandle,
     state: State<'_, AppState>,
     model_id: String,
@@ -332,7 +346,7 @@ pub fn select_model(
 }
 
 #[tauri::command]
-pub fn send_prompt(
+pub async fn send_prompt(
     app: AppHandle,
     state: State<'_, AppState>,
     text: String,
@@ -487,7 +501,7 @@ pub fn send_prompt(
 }
 
 #[tauri::command]
-pub fn abort_prompt(
+pub async fn abort_prompt(
     app: AppHandle,
     state: State<'_, AppState>,
     request_id: String,
@@ -551,7 +565,7 @@ pub fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-pub fn update_config(
+pub async fn update_config(
     app: AppHandle,
     state: State<'_, AppState>,
     config: AppConfig,

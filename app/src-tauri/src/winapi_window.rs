@@ -51,7 +51,7 @@ mod win {
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::System::Threading::AttachThreadInput;
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, BringWindowToTop, GetCursorPos, GetForegroundWindow,
@@ -277,15 +277,15 @@ mod win {
 
         unsafe {
             let fg_hwnd = GetForegroundWindow();
-            let cur_tid = GetCurrentThreadId();
+            let overlay_tid = GetWindowThreadProcessId(overlay_hwnd, None);
             let fg_tid = if !fg_hwnd.0.is_null() {
                 GetWindowThreadProcessId(fg_hwnd, None)
             } else {
                 0
             };
 
-            let attached = if fg_tid != 0 && fg_tid != cur_tid {
-                AttachThreadInput(cur_tid, fg_tid, BOOL(1)).as_bool()
+            let attached = if fg_tid != 0 && overlay_tid != 0 && fg_tid != overlay_tid {
+                AttachThreadInput(overlay_tid, fg_tid, BOOL(1)).as_bool()
             } else {
                 false
             };
@@ -303,7 +303,7 @@ mod win {
             let _ = SetForegroundWindow(overlay_hwnd);
 
             if attached {
-                let _ = AttachThreadInput(cur_tid, fg_tid, BOOL(0));
+                let _ = AttachThreadInput(overlay_tid, fg_tid, BOOL(0));
             }
         }
 
