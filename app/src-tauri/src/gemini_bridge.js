@@ -1490,15 +1490,43 @@
     emitToRust(computeStatus());
   }
 
+  function extractUserQueryText(node) {
+    // 1. Prefer explicit visible query lines (never contain screen-reader "Ваш запрос" / "You said" spans)
+    const lines = Array.from(node.querySelectorAll(".query-text-line"))
+      .filter((el) => !el.closest(".cdk-visually-hidden, .visually-hidden, [aria-hidden='true']"))
+      .map((el) => (el.innerText || el.textContent || "").trim())
+      .filter(Boolean);
+    if (lines.length > 0) {
+      return lines.join("\n").trim();
+    }
+
+    // 2. Fallback: clone query container and strip all visually-hidden / accessibility / icon nodes
+    const textEl =
+      node.querySelector(".query-text") ||
+      node.querySelector(".user-query-bubble-with-background") ||
+      node.querySelector("p") ||
+      node;
+    const clone = textEl.cloneNode(true);
+    if (clone && clone.querySelectorAll) {
+      for (const hidden of clone.querySelectorAll(
+        ".cdk-visually-hidden, .visually-hidden, .sr-only, [aria-hidden='true'], button, mat-icon, gem-icon, svg"
+      )) {
+        hidden.remove();
+      }
+    }
+    return (clone.textContent || "")
+      .replace(/^\s*(?:Ваш запрос|You said)\s*[:：]?\s*/i, "")
+      .replace(/\s+\n/g, "\n")
+      .trim();
+  }
+
   function extractHistory() {
     const nodes = document.querySelectorAll("user-query, model-response");
     const messages = [];
     for (const node of nodes) {
       const tag = node.tagName;
       if (tag === "USER-QUERY") {
-        const textEl =
-          node.querySelector(".query-text, .user-query-bubble-with-background, p") || node;
-        const text = (textEl.textContent || "").replace(/\s+\n/g, "\n").trim();
+        const text = extractUserQueryText(node);
         if (text) {
           messages.push({ role: "user", markdown: text });
         }
